@@ -1,0 +1,681 @@
+1.
+----------------------------------------------------------------------------------------------------
+Tomando de referencia el elemento canvas en HTML
+"<canvas id="canvasDibujo" width="800"height="500"></canvas>"
+Proporcionando el codigo necesario para dibujar en el canvas utilizando JavaScript.
+
+        const canvas = document.getElementById("canvasDibujo");
+        const ctx = canvas.getContext("2d");
+
+        let dibujando = false;
+        let puedeDibujar = true; // luego se activará solo para el dibujante
+
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        ctx.strokeStyle = "#000";
+
+        canvas.addEventListener("mousedown", (e) => {
+
+            if (!puedeDibujar)
+                return;
+
+            dibujando = true;
+
+            const rect = canvas.getBoundingClientRect();
+
+            ctx.beginPath();
+            ctx.moveTo(
+                e.clientX - rect.left,
+                e.clientY - rect.top
+            );
+        });
+
+        canvas.addEventListener("mousemove", (e) => {
+
+            if (!dibujando || !puedeDibujar)
+                return;
+
+            const rect = canvas.getBoundingClientRect();
+
+            ctx.lineTo(
+                e.clientX - rect.left,
+                e.clientY - rect.top
+            );
+
+            ctx.stroke();
+        });
+
+        canvas.addEventListener("mouseup", () => {
+            dibujando = false;
+        });
+
+        canvas.addEventListener("mouseleave", () => {
+            dibujando = false;
+        });
+
+
+2.
+----------------------------------------------------------------------------------------------------
+modifica el evento mousemove para que pueda usar el borrador de acuerdo a la siguiente variable
+"let herramientaActual = "lapiz";"
+
+        canvas.addEventListener("mousemove", (e) => {
+
+            if (!dibujando || !puedeDibujar)
+                return;
+
+            const rect = canvas.getBoundingClientRect();
+
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            if (herramientaActual === "lapiz") {
+                ctx.globalCompositeOperation = "source-over";
+                ctx.strokeStyle = "#000";
+                ctx.lineWidth = 4;
+            }
+            else {
+                ctx.globalCompositeOperation = "destination-out";
+                ctx.lineWidth = 20;
+            }
+
+            ctx.lineTo(x, y);
+            ctx.stroke();
+        });
+
+3.
+----------------------------------------------------------------------------------------------------
+cuando se hace la ventana mas chica al dibujar el cursor esta desfazado con el canvas
+el trazo se muestra mas a la izquierda de donde apunta el cursor, proporciona una solucion para esto.
+
+function obtenerPosicionCanvas(e) {
+
+    const rect = canvas.getBoundingClientRect();
+
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+
+    return {
+        x: (e.clientX - rect.left) * scaleX,
+        y: (e.clientY - rect.top) * scaleY
+    };
+}
+
+4.
+----------------------------------------------------------------------------------------------------
+Verifica que la palabra sea valida para cualquiera de sus formas escritas (mayúscula, minúscula, con acentos, sin acentos).
+private string NormalizarTexto(string texto)
+{
+    texto = texto.Trim();
+
+    while (texto.Contains("  "))
+        texto = texto.Replace("  ", " ");
+
+    var normalized =
+        texto.Normalize(NormalizationForm.FormD);
+
+    var sb = new StringBuilder();
+
+    foreach (char c in normalized)
+    {
+        var category =
+            CharUnicodeInfo.GetUnicodeCategory(c);
+
+        if (category != UnicodeCategory.NonSpacingMark)
+            sb.Append(c);
+    }
+
+    return sb.ToString()
+        .Normalize(NormalizationForm.FormC)
+        .ToUpperInvariant();
+}
+
+
+5.
+Genera un pront para diseñar el diseño html y css para un juego de pictionary, incluyendo un canvas para dibujar,
+la seccion para poner el nombre del jugador y la sala, los botones para crear o unirse a una sala, e iniciar la sala,
+y los mensajes de la sala. luego la seccion para mostrar la palabra a dibujar, y el chat para que los jugadores puedan escribir sus respuestas.
+y finalmente los modales para mostrar la palabra y el resultado de la partida.
+----------------------------------------------------------------------------------------------------
+Quiero construir la interfaz visual de un juego de Pictionary multijugador usando solo HTML y CSS.  
+No incluyas lógica de JavaScript funcional (puedes dejar los botones sin acciones reales o con alerts vacíos).  
+La vista debe contener exactamente lo siguiente:
+
+1. **Pantalla inicial dividida en dos columnas:**
+   - Columna izquierda: tarjeta con logo "🎨 Pictionary", campo para nombre del jugador, campo opcional para nombre de sala, y tres botones: "Crear Partida", "Unirse a Partida", "Iniciar Partida".
+   - Columna derecha: tarjeta con título "Eventos", un indicador de estado ("Conectando...") y un área de mensajes (div vacío).
+
+2. **Pantalla de juego** (inicialmente oculta, con `display:none`):
+   - Contenedor principal con clase `game-container`.
+   - Cabecera del juego: muestra la palabra actual (por defecto "??????"), estado del turno y un timer grande con número 60.
+   - Cuerpo con dos columnas:
+     - Columna izquierda: marcador (scoreboard) con título "🏆 Jugadores" y un área para listar jugadores.
+     - Columna derecha: área de dibujo que incluya:
+       - Barra de herramientas: botones "✏️ Lápiz" (activo), "🧽 Borrador", "🗑️ Limpiar" y un selector de color (`<input type="color">`).
+       - Un elemento `<canvas>` de 800x500 píxeles (con borde punteado).
+   - Debajo del área de dibujo: un chat de juego con un área de mensajes (`mensajes-juego`) y un campo de respuesta con un botón "Enviar" (inicialmente visible).
+
+3. **Modales:**
+   - Modal de palabra (oculto): fondo semitransparente, contenido centrado con un título "La palabra era" y un `<h1>` que muestra "??????".
+   - Modal final (oculto): fondo semitransparente, contenido centrado con título "🏆 Fin de la Partida", un `<h2>` para el ganador y un div para tabla de resultados.
+
+4. **Diseño responsive:**
+   - En pantallas menores a 768px, las dos columnas iniciales pasan a una sola columna.
+   - En pantallas menores a 900px, dentro del juego las columnas también se apilan.
+
+5. **Estilo moderno:**
+   - Usa variables CSS (`:root`) para colores primarios, fondos, bordes.
+   - Sombras suaves, bordes redondeados, tipografía 'Segoe UI'.
+   - Botones con efectos hover.
+   - El canvas debe tener un borde dashed y fondo blanco.
+
+        :root {
+            --primary: #6366f1;
+            --primary-hover: #4f46e5;
+            --bg: #f4f6fb;
+            --card: #ffffff;
+            --text: #1f2937;
+            --border: #e5e7eb;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI',sans-serif;
+            background: var(--bg);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 900px;
+            display: grid;
+            grid-template-columns: 350px 1fr;
+            gap: 20px;
+        }
+
+        .card {
+            background: var(--card);
+            border-radius: 16px;
+            padding: 24px;
+            box-shadow: 0 10px 25px rgba(0,0,0,.08);
+        }
+
+        .logo {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+            .logo h1 {
+                color: var(--primary);
+                font-size: 2rem;
+            }
+
+            .logo p {
+                color: #6b7280;
+            }
+
+        label {
+            display: block;
+            margin-bottom: 6px;
+            font-weight: 600;
+            color: var(--text);
+        }
+
+        input {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            margin-bottom: 16px;
+            outline: none;
+            transition: .2s;
+        }
+
+            input:focus {
+                border-color: var(--primary);
+            }
+
+        .buttons {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        button {
+            border: none;
+            border-radius: 10px;
+            padding: 12px;
+            cursor: pointer;
+            font-size: 1rem;
+            font-weight: 600;
+            transition: .2s;
+        }
+
+        .btn-primary {
+            background: var(--primary);
+            color: white;
+        }
+
+            .btn-primary:hover {
+                background: var(--primary-hover);
+            }
+
+        .btn-secondary {
+            background: #eef2ff;
+            color: var(--primary);
+        }
+
+            .btn-secondary:hover {
+                background: #dbeafe;
+            }
+
+        .chat-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        .status {
+            font-size: .9rem;
+            color: #10b981;
+            font-weight: 600;
+        }
+
+        #mensajes {
+            height: 500px;
+            overflow-y: auto;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 15px;
+            background: #fafafa;
+        }
+
+        .mensaje {
+            background: white;
+            border-left: 4px solid var(--primary);
+            padding: 10px;
+            margin-bottom: 10px;
+            border-radius: 8px;
+            color: var(--text);
+        }
+
+        @media(max-width:768px) {
+            .container {
+                grid-template-columns: 1fr;
+            }
+
+            #mensajes {
+                height: 300px;
+            }
+        }
+
+
+        /*juego*/
+        .game-container {
+            max-width: 1400px;
+            margin: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .game-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: white;
+            padding: 20px;
+            border-radius: 16px;
+            box-shadow: 0 10px 25px rgba(0,0,0,.08);
+        }
+
+        #palabraActual {
+            color: var(--primary);
+            margin-bottom: 5px;
+        }
+
+        .timer-card {
+            text-align: center;
+            min-width: 120px;
+        }
+
+            .timer-card h2 {
+                font-size: 3rem;
+                color: #ef4444;
+            }
+
+        .game-content {
+            display: grid;
+            grid-template-columns: 250px 1fr;
+            gap: 20px;
+        }
+
+        .scoreboard {
+            background: white;
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 10px 25px rgba(0,0,0,.08);
+        }
+
+            .scoreboard h3 {
+                margin-bottom: 15px;
+            }
+
+        .jugador {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .canvas-area {
+            background: white;
+            border-radius: 16px;
+            padding: 15px;
+            box-shadow: 0 10px 25px rgba(0,0,0,.08);
+        }
+
+        #canvasDibujo {
+            width: 100%;
+            height: 500px;
+            border: 2px dashed var(--border);
+            border-radius: 12px;
+            background: white;
+        }
+
+        .chat-game {
+            background: white;
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 10px 25px rgba(0,0,0,.08);
+        }
+
+        .mensajes-juego {
+            height: 180px;
+            overflow-y: auto;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 10px;
+            margin-bottom: 10px;
+        }
+
+        .respuesta-box {
+            display: none;
+            gap: 10px;
+        }
+
+            .respuesta-box input {
+                margin: 0;
+            }
+
+            .respuesta-box button {
+                min-width: 120px;
+                background: var(--primary);
+                color: white;
+            }
+
+        @media(max-width:900px) {
+
+            .game-content {
+                grid-template-columns: 1fr;
+            }
+
+            .game-header {
+                flex-direction: column;
+                gap: 10px;
+                text-align: center;
+            }
+        }
+
+        .toolbar {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .tool {
+            background: white;
+            border: 1px solid var(--border);
+        }
+
+            .tool.active {
+                background: var(--primary);
+                color: white;
+            }
+
+        .mensaje-chat {
+            padding: 6px;
+            margin-bottom: 6px;
+        }
+
+
+
+        /*modal*/
+        .modal-palabra {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,.75);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+        }
+
+        .modal-palabra-content {
+            background: white;
+            padding: 40px;
+            border-radius: 20px;
+            min-width: 400px;
+            text-align: center;
+            box-shadow: 0 10px 30px rgba(0,0,0,.25);
+        }
+
+            .modal-palabra-content h1 {
+                margin-top: 15px;
+                color: var(--primary);
+                font-size: 3rem;
+            }
+
+        .modal-final {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,.75);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+        }
+
+        .modal-final-content {
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            width: 500px;
+            max-width: 90%;
+            text-align: center;
+        }
+
+            .modal-final-content h1 {
+                color: goldenrod;
+                margin-bottom: 15px;
+            }
+
+        .resultado-jugador {
+            display: flex;
+            justify-content: space-between;
+            padding: 12px;
+            margin-top: 8px;
+            border-radius: 10px;
+            background: #f5f5f5;
+        }
+
+        .resultado-ganador {
+            background: #fff4c2;
+            font-weight: bold;
+            font-size: 1.1rem;
+        }
+
+
+            <section class="container">
+
+        <div class="card">
+            <div class="logo">
+                <h1>🎨 Pictionary</h1>
+                <p>Dibuja, adivina y gana</p>
+            </div>
+
+            <label>Nombre del jugador</label>
+            <input id="txtJugador" placeholder="Ingresa tu nombre">
+
+            <label>Nombre de la sala (opcional)</label>
+            <input id="txtSala" placeholder="Sala personalizada">
+
+            <div class="buttons">
+                <button class="btn-primary">
+                    Crear Partida
+                </button>
+
+                <button class="btn-secondary">
+                    Unirse a Partida
+                </button>
+                <button>
+                    Iniciar Partida
+                </button>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="chat-header">
+                <h2>Eventos</h2>
+                <span id="estado" class="status">Conectando...</span>
+            </div>
+
+            <div id="mensajes"></div>
+        </div>
+
+    </section>
+
+    <section id="juego" style="display:none;">
+        <div class="game-container">
+
+            <div class="game-header">
+                <div>
+                    <h2 id="palabraActual">??????</h2>
+                    <span id="estadoTurno">
+                        Esperando turno...
+                    </span>
+                </div>
+
+                <div class="timer-card">
+                    <span>⏳ Tiempo</span>
+                    <h2 id="timer">60</h2>
+                </div>
+
+            </div>
+
+            <div class="game-content">
+
+                <div class="scoreboard">
+
+                    <h3>🏆 Jugadores</h3>
+
+                    <div id="listaJugadores">
+                        <div class="jugador">
+                            <span>Juan</span>
+                            <strong>100</strong>
+                        </div>
+                        <div class="jugador">
+                            <span>Maria</span>
+                            <strong>80</strong>
+                        </div>
+                        <div class="jugador">
+                            <span>Pedro</span>
+                            <strong>130</strong>
+                        </div>
+                    </div>
+
+                </div>
+
+                <div class="canvas-area">
+                    <div class="toolbar">
+
+                        <button id="btnLapiz" class="tool active">
+                            ✏️ Lápiz
+                        </button>
+
+                        <button id="btnBorrador" class="tool">
+                            🧽 Borrador
+                        </button>
+
+                        <button id="btnLimpiar">
+                            🗑️ Limpiar
+                        </button>
+                        <input type="color" id="colorPicker" value="#000000">
+                    </div>
+                    <canvas id="canvasDibujo" width="800" height="500"></canvas>
+
+                </div>
+
+            </div>
+
+            <div class="chat-game">
+
+                <div id="mensajesJuego" class="mensajes-juego">
+
+                </div>
+
+                <div class="respuesta-box">
+
+                    <input id="txtRespuesta"
+                           placeholder="Escribe tu respuesta...">
+
+                    <button>
+                        Enviar
+                    </button>
+
+                </div>
+
+            </div>
+        </div>
+    </section>
+
+    <div id="modalPalabra" class="modal-palabra" style="display:none;">
+
+        <div class="modal-palabra-content">
+
+            <h2 id="tituloModalPalabra">
+                La palabra era
+            </h2>
+
+            <h1 id="palabraModal">
+                ??????
+            </h1>
+
+        </div>
+
+    </div>
+
+    <div id="modalFinal" class="modal-final" style="display:none;">
+
+        <div class="modal-final-content">
+
+            <h1>🏆 Fin de la Partida</h1>
+
+            <h2 id="ganadorPartida"></h2>
+
+            <div id="tablaResultados">
+            </div>
+
+        </div>
+
+    </div>

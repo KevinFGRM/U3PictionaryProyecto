@@ -1,0 +1,1041 @@
+﻿<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pictionary</title>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
+
+    <style>
+        :root {
+            --primary: #6366f1;
+            --primary-hover: #4f46e5;
+            --bg: #f4f6fb;
+            --card: #ffffff;
+            --text: #1f2937;
+            --border: #e5e7eb;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI',sans-serif;
+            background: var(--bg);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 900px;
+            display: grid;
+            grid-template-columns: 350px 1fr;
+            gap: 20px;
+        }
+
+        .card {
+            background: var(--card);
+            border-radius: 16px;
+            padding: 24px;
+            box-shadow: 0 10px 25px rgba(0,0,0,.08);
+        }
+
+        .logo {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+            .logo h1 {
+                color: var(--primary);
+                font-size: 2rem;
+            }
+
+            .logo p {
+                color: #6b7280;
+            }
+
+        label {
+            display: block;
+            margin-bottom: 6px;
+            font-weight: 600;
+            color: var(--text);
+        }
+
+        input {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            margin-bottom: 16px;
+            outline: none;
+            transition: .2s;
+        }
+
+            input:focus {
+                border-color: var(--primary);
+            }
+
+        .buttons {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        button {
+            border: none;
+            border-radius: 10px;
+            padding: 12px;
+            cursor: pointer;
+            font-size: 1rem;
+            font-weight: 600;
+            transition: .2s;
+        }
+
+        .btn-primary {
+            background: var(--primary);
+            color: white;
+        }
+
+            .btn-primary:hover {
+                background: var(--primary-hover);
+            }
+
+        .btn-secondary {
+            background: #eef2ff;
+            color: var(--primary);
+        }
+
+            .btn-secondary:hover {
+                background: #dbeafe;
+            }
+
+        .chat-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        .status {
+            font-size: .9rem;
+            color: #10b981;
+            font-weight: 600;
+        }
+
+        #mensajes {
+            height: 500px;
+            overflow-y: auto;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 15px;
+            background: #fafafa;
+        }
+
+        .mensaje {
+            background: white;
+            border-left: 4px solid var(--primary);
+            padding: 10px;
+            margin-bottom: 10px;
+            border-radius: 8px;
+            color: var(--text);
+        }
+
+        @media(max-width:768px) {
+            .container {
+                grid-template-columns: 1fr;
+            }
+
+            #mensajes {
+                height: 300px;
+            }
+        }
+
+
+        /*juego*/
+        .game-container {
+            max-width: 1400px;
+            margin: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .game-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: white;
+            padding: 20px;
+            border-radius: 16px;
+            box-shadow: 0 10px 25px rgba(0,0,0,.08);
+        }
+
+        #palabraActual {
+            color: var(--primary);
+            margin-bottom: 5px;
+        }
+
+        .timer-card {
+            text-align: center;
+            min-width: 120px;
+        }
+
+            .timer-card h2 {
+                font-size: 3rem;
+                color: #ef4444;
+            }
+
+        .game-content {
+            display: grid;
+            grid-template-columns: 250px 1fr;
+            gap: 20px;
+        }
+
+        .scoreboard {
+            background: white;
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 10px 25px rgba(0,0,0,.08);
+        }
+
+            .scoreboard h3 {
+                margin-bottom: 15px;
+            }
+
+        .jugador {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .canvas-area {
+            background: white;
+            border-radius: 16px;
+            padding: 15px;
+            box-shadow: 0 10px 25px rgba(0,0,0,.08);
+        }
+
+        #canvasDibujo {
+            width: 100%;
+            height: 500px;
+            border: 2px dashed var(--border);
+            border-radius: 12px;
+            background: white;
+        }
+
+        .chat-game {
+            background: white;
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 10px 25px rgba(0,0,0,.08);
+        }
+
+        .mensajes-juego {
+            height: 180px;
+            overflow-y: auto;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 10px;
+            margin-bottom: 10px;
+        }
+
+        .respuesta-box {
+            display: none;
+            gap: 10px;
+        }
+
+            .respuesta-box input {
+                margin: 0;
+            }
+
+            .respuesta-box button {
+                min-width: 120px;
+                background: var(--primary);
+                color: white;
+            }
+
+        @media(max-width:900px) {
+
+            .game-content {
+                grid-template-columns: 1fr;
+            }
+
+            .game-header {
+                flex-direction: column;
+                gap: 10px;
+                text-align: center;
+            }
+        }
+
+        .toolbar {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .tool {
+            background: white;
+            border: 1px solid var(--border);
+        }
+
+            .tool.active {
+                background: var(--primary);
+                color: white;
+            }
+
+        .mensaje-chat {
+            padding: 6px;
+            margin-bottom: 6px;
+        }
+
+
+
+        /*modal*/
+        .modal-palabra {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,.75);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+        }
+
+        .modal-palabra-content {
+            background: white;
+            padding: 40px;
+            border-radius: 20px;
+            min-width: 400px;
+            text-align: center;
+            box-shadow: 0 10px 30px rgba(0,0,0,.25);
+        }
+
+            .modal-palabra-content h1 {
+                margin-top: 15px;
+                color: var(--primary);
+                font-size: 3rem;
+            }
+
+        .modal-final {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,.75);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+        }
+
+        .modal-final-content {
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            width: 500px;
+            max-width: 90%;
+            text-align: center;
+        }
+
+            .modal-final-content h1 {
+                color: goldenrod;
+                margin-bottom: 15px;
+            }
+
+        .resultado-jugador {
+            display: flex;
+            justify-content: space-between;
+            padding: 12px;
+            margin-top: 8px;
+            border-radius: 10px;
+            background: #f5f5f5;
+        }
+
+        .resultado-ganador {
+            background: #fff4c2;
+            font-weight: bold;
+            font-size: 1.1rem;
+        }
+    </style>
+</head>
+<body>
+
+    <section class="container">
+
+        <div class="card">
+            <div class="logo">
+                <h1>🎨 Pictionary</h1>
+                <p>Dibuja, adivina y gana</p>
+            </div>
+
+            <label>Nombre del jugador</label>
+            <input id="txtJugador" placeholder="Ingresa tu nombre">
+
+            <label>Nombre de la sala (opcional)</label>
+            <input id="txtSala" placeholder="Sala personalizada">
+
+            <div class="buttons">
+                <button class="btn-primary" onclick="crearPartida()">
+                    Crear Partida
+                </button>
+
+                <button class="btn-secondary" onclick="unirsePartida()">
+                    Unirse a Partida
+                </button>
+                <button onclick="iniciarPartida()">
+                    Iniciar Partida
+                </button>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="chat-header">
+                <h2>Eventos</h2>
+                <span id="estado" class="status">Conectando...</span>
+            </div>
+
+            <div id="mensajes"></div>
+        </div>
+
+    </section>
+
+    <section id="juego" style="display:none;">
+        <div class="game-container">
+
+            <div class="game-header">
+                <div>
+                    <h2 id="palabraActual">??????</h2>
+                    <span id="estadoTurno">
+                        Esperando turno...
+                    </span>
+                </div>
+
+                <div class="timer-card">
+                    <span>⏳ Tiempo</span>
+                    <h2 id="timer">60</h2>
+                </div>
+
+            </div>
+
+            <div class="game-content">
+
+                <div class="scoreboard">
+
+                    <h3>🏆 Jugadores</h3>
+
+                    <div id="listaJugadores">
+                        <!--<div class="jugador">
+                            <span>Juan</span>
+                            <strong>100</strong>
+                        </div>-->
+                    </div>
+
+                </div>
+
+                <div class="canvas-area">
+                    <div class="toolbar">
+
+                        <button id="btnLapiz" class="tool active">
+                            ✏️ Lápiz
+                        </button>
+
+                        <button id="btnBorrador" class="tool">
+                            🧽 Borrador
+                        </button>
+
+                        <button id="btnLimpiar">
+                            🗑️ Limpiar
+                        </button>
+                        <input type="color" id="colorPicker" value="#000000">
+                    </div>
+                    <canvas id="canvasDibujo" width="800" height="500"></canvas>
+
+                </div>
+
+            </div>
+
+            <div class="chat-game">
+
+                <div id="mensajesJuego" class="mensajes-juego">
+
+                </div>
+
+                <div class="respuesta-box">
+
+                    <input id="txtRespuesta"
+                           placeholder="Escribe tu respuesta...">
+
+                    <button onclick="enviarRespuesta()">
+                        Enviar
+                    </button>
+
+                </div>
+
+            </div>
+        </div>
+    </section>
+
+    <div id="modalPalabra" class="modal-palabra" style="display:none;">
+
+        <div class="modal-palabra-content">
+
+            <h2 id="tituloModalPalabra">
+                La palabra era
+            </h2>
+
+            <h1 id="palabraModal">
+                ??????
+            </h1>
+
+        </div>
+
+    </div>
+
+    <div id="modalFinal" class="modal-final" style="display:none;">
+
+        <div class="modal-final-content">
+
+            <h1>🏆 Fin de la Partida</h1>
+
+            <h2 id="ganadorPartida"></h2>
+
+            <div id="tablaResultados">
+            </div>
+
+        </div>
+
+    </div>
+
+    <script>
+
+        //logica de dibujo
+        const btnLapiz = document.getElementById("btnLapiz");
+        const btnBorrador = document.getElementById("btnBorrador");
+        const btnLimpiar = document.getElementById("btnLimpiar");
+
+        let trazoActual = null;
+        let herramientaActual = "lapiz";
+
+        btnLapiz.addEventListener("click", () => {
+
+            herramientaActual = "lapiz";
+
+            btnLapiz.classList.add("active");
+            btnBorrador.classList.remove("active");
+
+        });
+
+        btnBorrador.addEventListener("click", () => {
+
+            herramientaActual = "borrador";
+
+            btnBorrador.classList.add("active");
+            btnLapiz.classList.remove("active");
+
+        });
+
+        const canvas = document.getElementById("canvasDibujo");
+        const ctx = canvas.getContext("2d");
+
+        let dibujando = false;
+        let puedeDibujar = false; // luego se activará solo para el dibujante
+
+        const colorPicker = document.getElementById("colorPicker");
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        ctx.strokeStyle = colorPicker.value;
+
+        function dibujarTrazo(trazo) {
+
+            if (trazo.puntos.length < 2)
+                return;
+
+            ctx.beginPath();
+
+            if (trazo.esBorrador) {
+                ctx.globalCompositeOperation = "destination-out";
+            }
+            else {
+                ctx.globalCompositeOperation = "source-over";
+                ctx.strokeStyle = trazo.color;
+            }
+
+            ctx.lineWidth = trazo.grosor;
+            ctx.lineCap = "round";
+
+            ctx.moveTo(trazo.puntos[0].x, trazo.puntos[0].y);
+
+            for (let i = 1; i < trazo.puntos.length; i++) {
+
+                ctx.lineTo(
+                    trazo.puntos[i].x,
+                    trazo.puntos[i].y
+                );
+            }
+
+            ctx.stroke();
+        }
+
+        canvas.addEventListener("mousedown", (e) => {
+
+            if (!puedeDibujar)
+                return;
+
+            dibujando = true;
+
+            const rect = canvas.getBoundingClientRect();
+
+            ctx.beginPath();
+            ctx.moveTo(
+                e.clientX - rect.left,
+                e.clientY - rect.top
+            );
+
+            trazoActual = {
+                puntos: [],
+                color: colorPicker.value,
+                grosor: 4,
+                esBorrador: herramientaActual == "borrador"
+            };
+
+            const pos = obtenerPosicionCanvas(e);
+
+            trazoActual.puntos.push({
+                x: pos.x,
+                y: pos.y
+            });
+        });
+
+        canvas.addEventListener("mousemove", async (e) => {
+
+
+            if (!dibujando || !puedeDibujar)
+                return;
+
+            const pos = obtenerPosicionCanvas(e);
+
+            const x = pos.x;
+            const y = pos.y;
+
+            trazoActual.puntos.push({ x, y });
+
+            if (trazoActual.puntos.length >= 50) {
+
+                await connection.invoke(
+                    "EnviarTrazo",
+                    trazoActual,
+                    jugadorId
+                );
+
+                trazoActual.puntos = [
+                    trazoActual.puntos[trazoActual.puntos.length - 1]
+                ];
+            }
+
+            const ultimo = trazoActual.puntos.length - 1;
+
+            if (trazoActual.esBorrador) {
+                ctx.globalCompositeOperation = "destination-out";
+            }
+            else {
+                ctx.globalCompositeOperation = "source-over";
+                ctx.strokeStyle = trazoActual.color;
+            }
+
+            ctx.lineWidth = trazoActual.grosor;
+
+            ctx.beginPath();
+
+            ctx.moveTo(
+                trazoActual.puntos[ultimo - 1].x,
+                trazoActual.puntos[ultimo - 1].y
+            );
+
+            ctx.lineTo(x, y);
+            ctx.stroke();
+        });
+
+        canvas.addEventListener("mouseup", async () => {
+            dibujando = false;
+
+            if (trazoActual.puntos.length > 1) {
+
+                await connection.invoke("EnviarTrazo", trazoActual, jugadorId);
+            }
+
+            trazoActual = null;
+        });
+
+        canvas.addEventListener("mouseleave", async () => {
+            dibujando = false;
+
+            if (trazoActual?.puntos.length > 1) {
+
+                await connection.invoke(
+                    "EnviarTrazo",
+                    trazoActual,
+                    jugadorId
+                );
+            }
+
+            trazoActual = null;
+        });
+        btnLimpiar.addEventListener("click", async () => {
+
+            if (!puedeDibujar)
+                return;
+
+            await connection.invoke("LimpiarCanvas");
+
+        });
+
+        function obtenerPosicionCanvas(e) {
+
+            const rect = canvas.getBoundingClientRect();
+
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+
+            return {
+                x: (e.clientX - rect.left) * scaleX,
+                y: (e.clientY - rect.top) * scaleY
+            };
+        }
+        // logica de dibujo //
+
+        // logica de puntuacion y jugadores //
+
+        function actualizarJugadores(jugadores) {
+
+            const lista = document.getElementById("listaJugadores");
+
+            lista.innerHTML = "";
+
+            jugadores.forEach(jugador => {
+
+                const div = document.createElement("div");
+                div.className = "jugador";
+
+                div.innerHTML = `
+                                        <span>${jugador.nombre}</span>
+                                        <strong>${jugador.puntos}</strong>
+                                        `;
+
+                lista.appendChild(div);
+            });
+        }
+        function agregarMensajeJuego(jugador, mensaje) {
+
+            const contenedor =
+                document.getElementById("mensajesJuego");
+
+            const div = document.createElement("div");
+
+            div.innerHTML = `<strong>${jugador}:</strong> ${mensaje}`;
+
+            contenedor.appendChild(div);
+
+            contenedor.scrollTop =
+                contenedor.scrollHeight;
+        }
+        async function enviarRespuesta() {
+
+            const txt = document.getElementById("txtRespuesta");
+
+            const mensaje = txt.value.trim();
+
+            if (!mensaje)
+                return;
+
+            await connection.invoke("EnviarRespuesta", mensaje, jugadorId);
+
+            txt.value = "";
+        }
+        document.getElementById("txtRespuesta").addEventListener("keydown", async e => {
+            if (e.key == "Enter") {
+
+                e.preventDefault();
+
+                await enviarRespuesta();
+            }
+
+        });
+
+
+        // logica de conexion y eventos //
+        let jugadorId = localStorage.getItem("jugadorId");
+
+        if (!jugadorId) {
+
+            jugadorId = crypto.randomUUID();
+
+            localStorage.setItem("jugadorId", jugadorId);
+        }
+
+        const mensajes = document.getElementById("mensajes");
+        const estado = document.getElementById("estado");
+
+        function agregarMensaje(texto) {
+            const div = document.createElement("div");
+            div.className = "mensaje";
+            div.textContent = texto;
+
+            mensajes.appendChild(div);
+            mensajes.scrollTop = mensajes.scrollHeight;
+        }
+
+        const connection = new signalR.HubConnectionBuilder()
+            .withUrl("/gamehub")
+            .withAutomaticReconnect()
+            .build();
+
+        connection.on("PartidaCreada", partida => {
+            agregarMensaje(`Partida creada: ${partida.nombre}`);
+        });
+
+        connection.on("PartidaUnida", partida => {
+            agregarMensaje(`Te uniste a: ${partida.nombre}`);
+        });
+
+        connection.on("JugadorUnido", nombre => {
+            agregarMensaje(` ${nombre} se unió a la partida`);
+        });
+
+        connection.on("Error", mensaje => {
+            agregarMensaje(`Error: ${mensaje}`);
+        });
+
+        connection.onreconnected(async () => {
+            agregarMensaje("Reconectado correctamente");
+
+            alert("Reconectado al servidor. Intentando recuperar tu partida...");
+            estado.textContent = "Conectado";
+
+            const jugadorId = localStorage.getItem("jugadorId");
+
+            if (jugadorId) {
+                await connection.invoke("Reconectar", jugadorId);
+            }
+
+        });
+        connection.on("Reconectado", () => {
+            agregarMensaje("Reconectado correctamente");
+            alert("Reconectado a la partida. Si no ves tu partida, intenta unirte nuevamente.");
+        });
+        connection.onclose(() => {
+            estado.textContent = "Desconectado";
+        });
+
+        async function iniciarConexion() {
+            try {
+                await connection.start();
+                await connection.invoke("Reconectar", jugadorId);
+                estado.textContent = "Conectado";
+                agregarMensaje("✅ Conexión establecida");
+            }
+            catch {
+                estado.textContent = "Reconectando...";
+                setTimeout(iniciarConexion, 3000);
+            }
+        }
+
+        async function crearPartida() {
+            const jugador = txtJugador.value.trim();
+            const sala = txtSala.value.trim();
+
+            if (!jugador) {
+                alert("Ingresa un nombre");
+                return;
+            }
+
+            await connection.invoke("CrearPartida", sala, jugador, jugadorId);
+        }
+
+        async function unirsePartida() {
+            const jugador = txtJugador.value.trim();
+            const sala = txtSala.value.trim();
+
+            if (!jugador) {
+                alert("Ingresa un nombre");
+                return;
+            }
+
+            await connection.invoke("UnirseAPartida", sala || null, jugador, jugadorId);
+        }
+        async function iniciarPartida() {
+            await connection.invoke("IniciarPartida", jugadorId);
+        }
+
+        connection.on("TiempoActualizado", tiempo => {
+            document.getElementById("timer").textContent = `Tiempo: ${tiempo}`;
+        });
+
+        connection.on("TurnoFinalizado", dibujanteId => {
+            document.getElementById("palabraActual").textContent = "??????";
+            console.log("Turno terminado");
+            puedeDibujar = false;
+            document.querySelector(".toolbar").style.display = "none";
+            document.querySelector(".respuesta-box").style.display = "flex";
+            if (esEspectador)
+                document.querySelector(".respuesta-box").style.display = "none  ";
+
+        });
+
+        connection.on("PartidaIniciada", (nombreDibujante, tiempo) => {
+
+            document.querySelector(".container").style.display = "none";
+            document.getElementById("juego").style.display = "block";
+
+            document.getElementById("estadoTurno").textContent =
+                `Dibujando: ${nombreDibujante}`;
+
+            document.getElementById("timer").textContent = tiempo;
+
+            document.querySelector(".toolbar").style.display = puedeDibujar ? "flex" : "none";
+            document.querySelector(".respuesta-box").style.display = "flex";
+
+            if (esEspectador)
+                document.querySelector(".respuesta-box").style.display = "none  ";
+
+        });
+
+        connection.on("PalabraAsignada", palabra => {
+
+            document.getElementById("palabraActual").textContent = palabra;
+
+            puedeDibujar = true;
+            document.querySelector(".toolbar").style.display = "flex";
+            document.querySelector(".respuesta-box").style.display = "none";
+
+        });
+
+        connection.on("RecibirTrazo", trazo => {
+            dibujarTrazo(trazo);
+
+        });
+        connection.on("CanvasLimpiado", () => {
+
+            ctx.clearRect(
+                0,
+                0,
+                canvas.width,
+                canvas.height
+            );
+
+        });
+        connection.on("ActualizarJugadores", jugadores => {
+            actualizarJugadores(jugadores);
+        });
+        connection.on("MensajeRecibido", (jugador, mensaje) => {
+            agregarMensajeJuego(jugador, mensaje);
+        });
+
+        connection.on("MostrarPalabra", palabra => {
+            document.getElementById("tituloModalPalabra").textContent = "La palabra era";
+            document.getElementById("palabraModal").textContent = palabra;
+            document.getElementById("modalPalabra").style.display = "flex";
+
+            setTimeout(() => {
+                document.getElementById("modalPalabra").style.display = "none";
+            }, 3000);
+
+        });
+        connection.on("PalabraAdivinada", (palabra, jugador) => {
+            document.getElementById("tituloModalPalabra").textContent = `🎉 ${jugador} adivinó`;
+            document.getElementById("palabraModal").textContent = palabra;
+            document.getElementById("modalPalabra").style.display = "flex";
+
+            setTimeout(() => {
+                document.getElementById("modalPalabra").style.display = "none";
+            }, 3000);
+
+        });
+
+        let esEspectador = false;
+        connection.on("UnidoComoEspectador", nombreSala => {
+            esEspectador = true;
+            agregarMensaje(
+                `👁️ Te uniste como espectador a ${nombreSala}`
+            );
+
+            document.querySelector(".container").style.display = "none";
+            document.getElementById("juego").style.display = "block";
+
+            esEspectador = true;
+            puedeDibujar = false;
+
+            document.querySelector(".respuesta-box").style.display = "none";
+
+            document.getElementById("palabraActual")
+                .textContent = "👁️ Espectador";
+
+        });
+
+        connection.on("PartidaFinalizada", jugadores => {
+
+            const ganador = jugadores[0];
+
+            document.getElementById("ganadorPartida").textContent = `🥇 ${ganador.nombre}`;
+
+            const tabla = document.getElementById("tablaResultados");
+
+            tabla.innerHTML = "";
+
+            jugadores.forEach((jugador, indice) => {
+
+                const div = document.createElement("div");
+
+                div.className = indice == 0 ? "resultado-jugador resultado-ganador" : "resultado-jugador";
+
+                div.innerHTML = `
+                        <span>
+                            ${indice + 1}. ${jugador.nombre}
+                        </span>
+                        <strong>
+                            ${jugador.puntos}
+                        </strong>
+                    `;
+
+                tabla.appendChild(div);
+            });
+
+            document.getElementById("modalFinal").style.display = "flex";
+        });
+
+        connection.on("PartidaReiniciada", () => {
+
+            esEspectador = false;
+
+            document.getElementById("modalFinal").style.display = "none";
+
+            document.getElementById("juego").style.display = "none";
+
+            document.querySelector(".container").style.display = "grid";
+
+            document.getElementById("mensajesJuego").innerHTML = "";
+
+            document.getElementById("listaJugadores").innerHTML = "";
+
+            document.getElementById("palabraActual").textContent = "??????";
+
+            document.getElementById("estadoTurno").textContent = "Esperando turno...";
+
+            document.getElementById("timer").textContent = "60";
+
+        });
+
+
+        iniciarConexion();
+
+
+    </script>
+
+</body>
+</html>
