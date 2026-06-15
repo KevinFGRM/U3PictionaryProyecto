@@ -30,6 +30,12 @@ namespace PictionaryServer.Services
                     {
                         var dibujante = partida.Jugadores[partida.DibujanteActualId!];
 
+                        if (jugador.Id == partida.DibujanteActualId)
+                            await hub.Clients.Client(jugador.ConnectionId).SendAsync("PalabraAsignada", partida.PalabraActual);
+
+                        if(jugador.EsEspectador)
+                            await hub.Clients.Client(jugador.ConnectionId).SendAsync("UnidoComoEspectador", partida.Nombre);
+
                         await hub.Clients.Client(jugador.ConnectionId).SendAsync("PartidaIniciada", dibujante.Nombre, partida.TiempoRestante);
 
                         await hub.Clients.Client(jugador.ConnectionId).SendAsync("ActualizarJugadores", ObtenerTopJugadores(partida));
@@ -193,10 +199,8 @@ namespace PictionaryServer.Services
         public List<JugadorPuntuacionDTO> ObtenerTopJugadores(Partida partida)
         {
             return partida.Jugadores.Values.Where(x => !x.EsEspectador)
-                .OrderByDescending(x => x.Puntaje)
-                .Take(3)
-                .Select(x => new JugadorPuntuacionDTO { Nombre = x.Nombre, Puntos = x.Puntaje })
-                .ToList();
+                .OrderByDescending(x => x.Puntaje).Take(3)
+                .Select(x => new JugadorPuntuacionDTO { Nombre = x.Nombre, Puntos = x.Puntaje }).ToList();
         }
 
         public async Task EnviarRespuesta(Partida partida, string jugadorId, string respuesta)
