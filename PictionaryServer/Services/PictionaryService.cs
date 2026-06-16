@@ -58,6 +58,7 @@ namespace PictionaryServer.Services
         {
             if (string.IsNullOrWhiteSpace(nombreSala))
                 return null;
+            ExSalirDePartida(jugadorId);
 
             var partida = new Partida
             {
@@ -77,10 +78,25 @@ namespace PictionaryServer.Services
             return Partidas.TryAdd(partida.Id, partida) ? partida : null;
         }
 
+        private static void ExSalirDePartida(string jugadorId)
+        {
+            foreach (var partidaExistente in Partidas.Values)
+            {
+                if (partidaExistente.Jugadores.TryRemove(jugadorId, out var jugadorEliminado))
+                {
+                    if (!partidaExistente.Jugadores.Any())
+                    {
+                        Partidas.TryRemove(partidaExistente.Id, out var p);
+                    }
+                    break;
+                }
+            }
+        }
+
         public async Task<Partida?> UnirseAPartida(string? nombreSala, string nombrejugador, string jugadorId, string idjugador)
         {
             Partida? partida;
-
+            ExSalirDePartida(jugadorId);
             if (string.IsNullOrWhiteSpace(nombreSala))
             {
                 partida = Partidas.Values.FirstOrDefault(p => !p.EstaEnCurso) ?? Partidas.Values.FirstOrDefault();
@@ -91,7 +107,6 @@ namespace PictionaryServer.Services
                 partida = Partidas.Values.FirstOrDefault(p => p.Nombre.Equals(nombreSala, StringComparison.OrdinalIgnoreCase));
                 if (partida == null) return null;
             }
-
             var jugador = new Jugador
             {
                 Id = jugadorId,
@@ -237,6 +252,7 @@ namespace PictionaryServer.Services
             if (adivinador.Puntaje >= 500 || dibujante.Puntaje >= 500)
             {
                 var resultados = partida.Jugadores.Values
+                    .Where(x => !x.EsEspectador)
                     .OrderByDescending(x => x.Puntaje)
                     .Select(x => new JugadorPuntuacionDTO { Nombre = x.Nombre, Puntos = x.Puntaje })
                     .ToList();

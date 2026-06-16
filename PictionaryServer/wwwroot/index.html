@@ -583,61 +583,58 @@
             ctx.stroke();
         }
 
-        canvas.addEventListener("mousedown", (e) => {
+        function obtenerPosicion(event) {
+
+            const rect = canvas.getBoundingClientRect();
+
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+
+            if (event.touches) {
+                return {
+                    x: (event.touches[0].clientX - rect.left) * scaleX,
+                    y: (event.touches[0].clientY - rect.top) * scaleY
+                };
+            }
+            
+            return {
+                x: (event.clientX - rect.left) * scaleX,
+                y: (event.clientY - rect.top) * scaleY
+            };
+
+        }
+        function iniciarDibujo(event) {
 
             if (!puedeDibujar)
                 return;
 
             dibujando = true;
 
-            const rect = canvas.getBoundingClientRect();
-
-            ctx.beginPath();
-            ctx.moveTo(
-                e.clientX - rect.left,
-                e.clientY - rect.top
-            );
+            const pos = obtenerPosicion(event);
 
             trazoActual = {
                 puntos: [],
                 color: colorPicker.value,
-                grosor: 4,
+                grosor: herramientaActual == "borrador" ? 20 : 4,
                 esBorrador: herramientaActual == "borrador"
             };
-
-            const pos = obtenerPosicionCanvas(e);
 
             trazoActual.puntos.push({
                 x: pos.x,
                 y: pos.y
             });
-        });
-
-        canvas.addEventListener("mousemove", async (e) => {
-
+        }
+        async function dibujar(event) {
 
             if (!dibujando || !puedeDibujar)
                 return;
 
-            const pos = obtenerPosicionCanvas(e);
+            const pos = obtenerPosicion(event);
 
             const x = pos.x;
             const y = pos.y;
 
             trazoActual.puntos.push({ x, y });
-
-            if (trazoActual.puntos.length >= 50) {
-
-                await connection.invoke(
-                    "EnviarTrazo",
-                    trazoActual,
-                    jugadorId
-                );
-
-                trazoActual.puntos = [
-                    trazoActual.puntos[trazoActual.puntos.length - 1]
-                ];
-            }
 
             const ultimo = trazoActual.puntos.length - 1;
 
@@ -660,23 +657,28 @@
 
             ctx.lineTo(x, y);
             ctx.stroke();
-        });
 
-        canvas.addEventListener("mouseup", async () => {
-            dibujando = false;
+            if (trazoActual.puntos.length >= 50) {
 
-            if (trazoActual.puntos.length > 1) {
+                await connection.invoke(
+                    "EnviarTrazo",
+                    trazoActual,
+                    jugadorId
+                );
 
-                await connection.invoke("EnviarTrazo", trazoActual, jugadorId);
+                trazoActual.puntos = [
+                    trazoActual.puntos[trazoActual.puntos.length - 1]
+                ];
             }
+        }
+        async function finalizarDibujo() {
 
-            trazoActual = null;
-        });
+            if (!dibujando)
+                return;
 
-        canvas.addEventListener("mouseleave", async () => {
             dibujando = false;
 
-            if (trazoActual?.puntos.length > 1) {
+            if (trazoActual && trazoActual.puntos.length > 1) {
 
                 await connection.invoke(
                     "EnviarTrazo",
@@ -686,7 +688,27 @@
             }
 
             trazoActual = null;
+        }
+        canvas.addEventListener("mousedown", iniciarDibujo);
+        canvas.addEventListener("mousemove", dibujar);
+        canvas.addEventListener("mouseup", finalizarDibujo);
+        canvas.addEventListener("mouseleave", finalizarDibujo);
+
+        canvas.addEventListener("touchstart", (e) => {
+            e.preventDefault();
+            iniciarDibujo(e);
         });
+
+        canvas.addEventListener("touchmove", (e) => {
+            e.preventDefault();
+            dibujar(e);
+        });
+
+        canvas.addEventListener("touchend", (e) => {
+            e.preventDefault();
+            finalizarDibujo();
+        });
+
         btnLimpiar.addEventListener("click", async () => {
 
             if (!puedeDibujar)

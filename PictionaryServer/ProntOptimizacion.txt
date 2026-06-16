@@ -1,0 +1,639 @@
+PREGUNTA:
+------------------------------------------------------------------------------------------------------------------
+reviza que partes se repiten y extraenlas en metodos y al metodo ponle que empieze con Ex para optimizar el codigo
+
+using Microsoft.AspNetCore.SignalR;
+using PictionaryServer.Hubs;
+using PictionaryServer.Models;
+using System.Collections.Concurrent;
+
+namespace PictionaryServer.Services
+{
+    public class PictionaryService
+    {
+        private readonly IHubContext<GameHub> hub;
+        private static ConcurrentDictionary<string, Partida> Partidas = new();
+        public static ConcurrentDictionary<string, Timer> Timers = new();
+
+        public PictionaryService(IHubContext<GameHub> hub)
+        {
+            this.hub = hub;
+        }
+
+        public Partida? CrearPartida(string nombreSala, string nombrejugador, string idjugador)
+        {
+            if (string.IsNullOrWhiteSpace(nombreSala))
+            {
+                return null;
+            }
+
+            var partida = new Partida
+            {
+                Id = Guid.NewGuid().ToString(),
+                Nombre = nombreSala,
+                EstaEnCurso = false
+            };
+            var jugador = new Jugador
+            {
+                Id = idjugador,
+                Nombre = nombrejugador,
+                PartidaId = partida.Id
+            };
+
+            partida.Jugadores.TryAdd(idjugador, jugador);
+            if (Partidas.TryAdd(partida.Id, partida))
+                return partida;
+
+            return null;
+        }
+        public Partida? UnirseAPartida(string? nombreSala, string nombrejugador, string idjugador)
+        {
+            Partida? partida;
+
+            if (string.IsNullOrWhiteSpace(nombreSala))
+            {
+                partida = Partidas.Values.FirstOrDefault(p => !p.EstaEnCurso);
+
+
+                if (partida == null)
+                    partida = Partidas.Values.FirstOrDefault();
+
+                if (partida == null)
+                    return null;
+
+            }
+            else
+            {
+                // autocompletado de copilot con una instruccion. "Obtener una partida del ConcurrentDictionary mediante el nombre."
+                partida = Partidas.Values.FirstOrDefault(p => p.Nombre.Equals(nombreSala, StringComparison.OrdinalIgnoreCase));
+
+                if (partida == null)
+                    return null;
+            }
+
+            var jugador = new Jugador
+            {
+                Id = idjugador,
+                Nombre = nombrejugador,
+                PartidaId = partida.Id,
+                EsEspectador = partida.EstaEnCurso
+            };
+
+            if (partida.Jugadores.TryAdd(jugador.Id, jugador))
+                return partida;
+
+            return null;
+        }
+        private readonly List<string> Palabras =
+        [
+            "Perro", "Gato", "Casa", "Avión",
+            "Computadora", "Pizza", "Dragón",
+            "Helado", "Volcán", "Bicicleta",
+            "Elefante", "Robot", "Castillo",
+            "Tiburón", "Montaña"
+        ];
+
+        private readonly Random random = new();
+
+        private string ObtenerPalabra()
+        {
+            return Palabras[random.Next(Palabras.Count)];
+        }
+        public async Task<bool> IniciarPartida(string partidaId)
+        {
+            if (!Partidas.TryGetValue(partidaId, out var partida))
+                return false;
+
+            if (partida.EstaEnCurso)
+                return false;
+
+            partida.EstaEnCurso = true;
+
+            var dibujantes = partida.Jugadores.Values.Where(x => !x.EsEspectador).ToList();
+
+            if (dibujantes.Count == 0)
+                return false;
+
+            var dibujante = dibujantes[0];
+
+            partida.DibujanteActualId = dibujante.Id;
+            partida.PalabraActual = ObtenerPalabra();
+
+            partida.TiempoRestante = 60;
+
+            var top = ObtenerTopJugadores(partida);
+
+            foreach (var jugador in partida.Jugadores.Values)
+            {
+                await hub.Clients.Client(jugador.Id).SendAsync("ActualizarJugadores", top);
+            }
+
+            await NotificarInicioTurno(partida);
+
+            var timer = new Timer(async _ =>
+            {
+                await ActualizarTurno(partida);
+            }, null, 1000, 1000);
+
+            Timers[partida.Id] = timer;
+
+            return true;
+        }
+        private async Task NotificarInicioTurno(Partida partida)
+        {
+            var dibujante = partida.Jugadores[partida.DibujanteActualId!];
+
+            foreach (var jugador in partida.Jugadores.Values)
+            {
+                await hub.Clients.Client(jugador.Id)
+                    .SendAsync(
+                        "PartidaIniciada",
+                        dibujante.Nombre,
+                        partida.TiempoRestante);
+
+                if (jugador.Id == partida.DibujanteActualId)
+                {
+                    await hub.Clients.Client(jugador.Id)
+                        .SendAsync(
+                            "PalabraAsignada",
+                            partida.PalabraActual);
+                }
+            }
+        }
+        private async Task ActualizarTurno(Partida partida)
+        {
+            partida.TiempoRestante--;
+
+            foreach (var jugador in partida.Jugadores.Values)
+            {
+                await hub.Clients.Client(jugador.Id).SendAsync("TiempoActualizado", partida.TiempoRestante);
+            }
+
+            if (partida.TiempoRestante <= 0)
+            {
+                Timers[partida.Id].Dispose();
+                Timers.TryRemove(partida.Id, out var timer);
+
+                var dibujante = partida.Jugadores.Values.First(x => x.Id == partida.DibujanteActualId);
+
+                await hub.Clients.Client(dibujante.Id).SendAsync("TurnoFinalizado");
+
+                await FinalizarTurno(partida);
+            }
+        }
+
+        public async Task EnviarTrazo(Partida partida, string dibujanteId, Trazo trazo)
+        {
+            foreach (var jugador in partida.Jugadores.Values)
+            {
+                if (jugador.Id == dibujanteId)
+                    continue;
+
+                await hub.Clients.Client(jugador.Id)
+                    .SendAsync(
+                        "RecibirTrazo",
+                        trazo);
+            }
+        }
+        public List<JugadorPuntuacionDTO> ObtenerTopJugadores(Partida partida)
+        {
+            return partida.Jugadores.Values
+                .OrderByDescending(x => x.Puntaje)
+                .Take(3)
+                .Select(x => new JugadorPuntuacionDTO
+                {
+                    Nombre = x.Nombre,
+                    Puntos = x.Puntaje
+                })
+                .ToList();
+        }
+        public async Task EnviarRespuesta(Partida partida, string jugadorId, string respuesta)
+        {
+            if (!partida.Jugadores.TryGetValue(jugadorId, out var jugador))
+                return;
+
+            foreach (var participante in partida.Jugadores.Values)
+            {
+                await hub.Clients.Client(participante.Id).SendAsync("MensajeRecibido", jugador.Nombre, respuesta);
+            }
+
+            if (respuesta.Equals(partida.PalabraActual, StringComparison.OrdinalIgnoreCase))
+            {
+                await PalabraAdivinada(partida, jugador);
+            }
+        }
+        private async Task PalabraAdivinada(Partida partida, Jugador adivinador)
+        {
+            if (partida.DibujanteActualId == null)
+                return;
+
+            if (!partida.Jugadores.TryGetValue(partida.DibujanteActualId, out var dibujante))
+                return;
+
+            adivinador.Puntaje += 100;
+
+            dibujante.Puntaje += 50;
+
+            Timers[partida.Id].Dispose();
+            Timers.TryRemove(partida.Id, out var timer);
+            await hub.Clients.Client(dibujante.Id).SendAsync("TurnoFinalizado");
+
+
+
+            var top = ObtenerTopJugadores(partida);
+
+            foreach (var jugador in partida.Jugadores.Values)
+            {
+                await hub.Clients.Client(jugador.Id).SendAsync("ActualizarJugadores", top);
+                await hub.Clients.Client(jugador.Id).SendAsync("PalabraAdivinada", partida.PalabraActual, adivinador.Nombre);
+
+            }
+
+
+            // Finalizar turno
+            await Task.Delay(3000);
+
+            await LimpiarCanvas(partida, partida.DibujanteActualId!);
+
+            if (adivinador.Puntaje >= 100 || dibujante.Puntaje >= 100)
+            {
+                var resultados = partida.Jugadores.Values
+                    .OrderByDescending(x => x.Puntaje).Select(x => new JugadorPuntuacionDTO
+                    {
+                        Nombre = x.Nombre,
+                        Puntos = x.Puntaje
+                    }).ToList();
+
+                foreach (var jugador in partida.Jugadores.Values)
+                {
+                    await hub.Clients.Client(jugador.Id).SendAsync("PartidaFinalizada", resultados);
+                }
+                return;
+            }
+
+            var jugadores = partida.Jugadores.Values
+                .Where(x => !x.EsEspectador)
+                .ToList();
+
+            if (jugadores.Count == 0)
+                return;
+
+            Jugador nuevoDibujante;
+
+            do
+            {
+                nuevoDibujante =
+                    jugadores[random.Next(jugadores.Count)];
+            }
+            while (
+                jugadores.Count > 1 &&
+                nuevoDibujante.Id == partida.DibujanteActualId);
+
+            partida.DibujanteActualId = nuevoDibujante.Id;
+            partida.PalabraActual = ObtenerPalabra();
+            partida.TiempoRestante = 60;
+
+            await NotificarInicioTurno(partida);
+
+            var timer2 = new Timer(async _ =>
+            {
+                await ActualizarTurno(partida);
+            }, null, 1000, 1000);
+
+            Timers[partida.Id] = timer2;
+        }
+        public async Task LimpiarCanvas(Partida partida, string jugadorId)
+        {
+            foreach (var jugador in partida.Jugadores.Values)
+            {
+                await hub.Clients.Client(jugador.Id).SendAsync("CanvasLimpiado");
+            }
+        }
+
+        private async Task FinalizarTurno(Partida partida)
+        {
+
+            foreach (var jugador in partida.Jugadores.Values)
+            {
+                await hub.Clients.Client(jugador.Id).SendAsync( "MostrarPalabra", partida.PalabraActual);
+            }
+
+            await Task.Delay(3000);
+            await LimpiarCanvas(partida, partida.DibujanteActualId!);
+
+            var jugadores = partida.Jugadores.Values
+                .Where(x => !x.EsEspectador)
+                .ToList();
+
+            if (jugadores.Count == 0)
+                return;
+
+            Jugador nuevoDibujante;
+
+            do
+            {
+                nuevoDibujante =
+                    jugadores[random.Next(jugadores.Count)];
+            }
+            while (
+                jugadores.Count > 1 &&
+                nuevoDibujante.Id == partida.DibujanteActualId);
+
+            partida.DibujanteActualId = nuevoDibujante.Id;
+            partida.PalabraActual = ObtenerPalabra();
+            partida.TiempoRestante = 60;
+
+            await NotificarInicioTurno(partida);
+
+            var timer = new Timer(async _ =>
+            {
+                await ActualizarTurno(partida);
+            }, null, 1000, 1000);
+
+            Timers[partida.Id] = timer;
+        }
+        public Partida? ObtenerPartida(string idJugador)
+        {
+            return Partidas.Values.FirstOrDefault(p => p.Jugadores.ContainsKey(idJugador));
+        }
+    }
+}
+
+RESPUESTA:
+------------------------------------------------------------------------------------------------------------------
+using Microsoft.AspNetCore.SignalR;
+using PictionaryServer.Hubs;
+using PictionaryServer.Models;
+using System.Collections.Concurrent;
+
+namespace PictionaryServer.Services
+{
+    public class PictionaryService
+    {
+        private readonly IHubContext<GameHub> hub;
+        private static ConcurrentDictionary<string, Partida> Partidas = new();
+        public static ConcurrentDictionary<string, Timer> Timers = new();
+
+        public PictionaryService(IHubContext<GameHub> hub)
+        {
+            this.hub = hub;
+        }
+
+        public Partida? CrearPartida(string nombreSala, string nombrejugador, string idjugador)
+        {
+            if (string.IsNullOrWhiteSpace(nombreSala))
+                return null;
+
+            var partida = new Partida
+            {
+                Id = Guid.NewGuid().ToString(),
+                Nombre = nombreSala,
+                EstaEnCurso = false
+            };
+            var jugador = new Jugador
+            {
+                Id = idjugador,
+                Nombre = nombrejugador,
+                PartidaId = partida.Id
+            };
+
+            partida.Jugadores.TryAdd(idjugador, jugador);
+            return Partidas.TryAdd(partida.Id, partida) ? partida : null;
+        }
+
+        public Partida? UnirseAPartida(string? nombreSala, string nombrejugador, string idjugador)
+        {
+            Partida? partida;
+
+            if (string.IsNullOrWhiteSpace(nombreSala))
+            {
+                partida = Partidas.Values.FirstOrDefault(p => !p.EstaEnCurso) ?? Partidas.Values.FirstOrDefault();
+                if (partida == null) return null;
+            }
+            else
+            {
+                partida = Partidas.Values.FirstOrDefault(p => p.Nombre.Equals(nombreSala, StringComparison.OrdinalIgnoreCase));
+                if (partida == null) return null;
+            }
+
+            var jugador = new Jugador
+            {
+                Id = idjugador,
+                Nombre = nombrejugador,
+                PartidaId = partida.Id,
+                EsEspectador = partida.EstaEnCurso
+            };
+
+            return partida.Jugadores.TryAdd(jugador.Id, jugador) ? partida : null;
+        }
+
+        private readonly List<string> Palabras =
+        [
+            "Perro", "Gato", "Casa", "Avión",
+            "Computadora", "Pizza", "Dragón",
+            "Helado", "Volcán", "Bicicleta",
+            "Elefante", "Robot", "Castillo",
+            "Tiburón", "Montaña"
+        ];
+
+        private readonly Random random = new();
+        private string ObtenerPalabra() => Palabras[random.Next(Palabras.Count)];
+
+        public async Task<bool> IniciarPartida(string partidaId)
+        {
+            if (!Partidas.TryGetValue(partidaId, out var partida) || partida.EstaEnCurso)
+                return false;
+
+            partida.EstaEnCurso = true;
+
+            var dibujantes = ExObtenerJugadoresNoEspectadores(partida);
+            if (dibujantes.Count == 0) return false;
+
+            partida.DibujanteActualId = dibujantes[0].Id;
+            partida.PalabraActual = ObtenerPalabra();
+            partida.TiempoRestante = 60;
+
+            await ExNotificarActualizacionJugadores(partida);
+            await NotificarInicioTurno(partida);
+
+            var timer = new Timer(async _ => await ActualizarTurno(partida), null, 1000, 1000);
+            Timers[partida.Id] = timer;
+
+            return true;
+        }
+
+        private async Task NotificarInicioTurno(Partida partida)
+        {
+            var dibujante = partida.Jugadores[partida.DibujanteActualId!];
+            foreach (var jugador in partida.Jugadores.Values)
+            {
+                await hub.Clients.Client(jugador.Id).SendAsync("PartidaIniciada", dibujante.Nombre, partida.TiempoRestante);
+                if (jugador.Id == partida.DibujanteActualId)
+                    await hub.Clients.Client(jugador.Id).SendAsync("PalabraAsignada", partida.PalabraActual);
+            }
+        }
+
+        private async Task ActualizarTurno(Partida partida)
+        {
+            partida.TiempoRestante--;
+            foreach (var jugador in partida.Jugadores.Values)
+                await hub.Clients.Client(jugador.Id).SendAsync("TiempoActualizado", partida.TiempoRestante);
+
+            if (partida.TiempoRestante <= 0)
+            {
+                ExDetenerTimer(partida);
+                await ExNotificarTurnoFinalizadoAlDibujante(partida);
+                await FinalizarTurno(partida);
+            }
+        }
+
+        public async Task EnviarTrazo(Partida partida, string dibujanteId, Trazo trazo)
+        {
+            foreach (var jugador in partida.Jugadores.Values)
+            {
+                if (jugador.Id != dibujanteId)
+                    await hub.Clients.Client(jugador.Id).SendAsync("RecibirTrazo", trazo);
+            }
+        }
+
+        public List<JugadorPuntuacionDTO> ObtenerTopJugadores(Partida partida)
+        {
+            return partida.Jugadores.Values
+                .OrderByDescending(x => x.Puntaje)
+                .Take(3)
+                .Select(x => new JugadorPuntuacionDTO { Nombre = x.Nombre, Puntos = x.Puntaje })
+                .ToList();
+        }
+
+        public async Task EnviarRespuesta(Partida partida, string jugadorId, string respuesta)
+        {
+            if (!partida.Jugadores.TryGetValue(jugadorId, out var jugador)) return;
+
+            foreach (var participante in partida.Jugadores.Values)
+                await hub.Clients.Client(participante.Id).SendAsync("MensajeRecibido", jugador.Nombre, respuesta);
+
+            if (respuesta.Equals(partida.PalabraActual, StringComparison.OrdinalIgnoreCase))
+                await PalabraAdivinada(partida, jugador);
+        }
+
+        private async Task PalabraAdivinada(Partida partida, Jugador adivinador)
+        {
+            if (partida.DibujanteActualId == null || !partida.Jugadores.TryGetValue(partida.DibujanteActualId, out var dibujante))
+                return;
+
+            adivinador.Puntaje += 100;
+            dibujante.Puntaje += 50;
+
+            ExDetenerTimer(partida);
+            await ExNotificarTurnoFinalizadoAlDibujante(partida);
+
+            await ExNotificarActualizacionJugadores(partida);
+            foreach (var jugador in partida.Jugadores.Values)
+                await hub.Clients.Client(jugador.Id).SendAsync("PalabraAdivinada", partida.PalabraActual, adivinador.Nombre);
+
+            await ExPausarYLimpiarCanvas(partida);
+
+            // Verificar si alguien ganó
+            if (adivinador.Puntaje >= 100 || dibujante.Puntaje >= 100)
+            {
+                var resultados = partida.Jugadores.Values
+                    .OrderByDescending(x => x.Puntaje)
+                    .Select(x => new JugadorPuntuacionDTO { Nombre = x.Nombre, Puntos = x.Puntaje })
+                    .ToList();
+                foreach (var jugador in partida.Jugadores.Values)
+                    await hub.Clients.Client(jugador.Id).SendAsync("PartidaFinalizada", resultados);
+                return;
+            }
+
+            // Seleccionar nuevo dibujante y empezar siguiente turno
+            var nuevoDibujante = ExSeleccionarNuevoDibujante(partida, partida.DibujanteActualId!);
+            if (nuevoDibujante != null)
+                await ExConfigurarNuevoTurno(partida, nuevoDibujante);
+        }
+
+        public async Task LimpiarCanvas(Partida partida, string jugadorId)
+        {
+            foreach (var jugador in partida.Jugadores.Values)
+                await hub.Clients.Client(jugador.Id).SendAsync("CanvasLimpiado");
+        }
+
+        private async Task FinalizarTurno(Partida partida)
+        {
+            foreach (var jugador in partida.Jugadores.Values)
+                await hub.Clients.Client(jugador.Id).SendAsync("MostrarPalabra", partida.PalabraActual);
+
+            await ExPausarYLimpiarCanvas(partida);
+
+            var nuevoDibujante = ExSeleccionarNuevoDibujante(partida, partida.DibujanteActualId!);
+            if (nuevoDibujante != null)
+                await ExConfigurarNuevoTurno(partida, nuevoDibujante);
+        }
+
+        public Partida? ObtenerPartida(string idJugador)
+        {
+            return Partidas.Values.FirstOrDefault(p => p.Jugadores.ContainsKey(idJugador));
+        }
+
+        // ==================== MÉTODOS EXTRAÍDOS (empiezan con "Ex") ====================
+
+        private List<Jugador> ExObtenerJugadoresNoEspectadores(Partida partida)
+        {
+            return partida.Jugadores.Values.Where(x => !x.EsEspectador).ToList();
+        }
+
+        private async Task ExNotificarActualizacionJugadores(Partida partida)
+        {
+            var top = ObtenerTopJugadores(partida);
+            foreach (var jugador in partida.Jugadores.Values)
+                await hub.Clients.Client(jugador.Id).SendAsync("ActualizarJugadores", top);
+        }
+
+        private void ExDetenerTimer(Partida partida)
+        {
+            if (Timers.TryGetValue(partida.Id, out var timer))
+            {
+                timer.Dispose();
+                Timers.TryRemove(partida.Id, out _);
+            }
+        }
+
+        private async Task ExNotificarTurnoFinalizadoAlDibujante(Partida partida)
+        {
+            if (partida.DibujanteActualId != null && partida.Jugadores.TryGetValue(partida.DibujanteActualId, out var dibujante))
+                await hub.Clients.Client(dibujante.Id).SendAsync("TurnoFinalizado");
+        }
+
+        private async Task ExPausarYLimpiarCanvas(Partida partida)
+        {
+            await Task.Delay(3000);
+            await LimpiarCanvas(partida, partida.DibujanteActualId!);
+        }
+
+        private Jugador? ExSeleccionarNuevoDibujante(Partida partida, string currentDrawerId)
+        {
+            var jugadores = ExObtenerJugadoresNoEspectadores(partida);
+            if (jugadores.Count == 0) return null;
+
+            if (jugadores.Count == 1) return jugadores[0];
+
+            Jugador nuevo;
+            do
+            {
+                nuevo = jugadores[random.Next(jugadores.Count)];
+            } while (nuevo.Id == currentDrawerId);
+            return nuevo;
+        }
+
+        private async Task ExConfigurarNuevoTurno(Partida partida, Jugador nuevoDibujante)
+        {
+            partida.DibujanteActualId = nuevoDibujante.Id;
+            partida.PalabraActual = ObtenerPalabra();
+            partida.TiempoRestante = 60;
+
+            await NotificarInicioTurno(partida);
+
+            var timer = new Timer(async _ => await ActualizarTurno(partida), null, 1000, 1000);
+            Timers[partida.Id] = timer;
+        }
+    }
+}
